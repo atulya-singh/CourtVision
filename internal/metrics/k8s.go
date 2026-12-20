@@ -70,6 +70,19 @@ func restConfig(contextName string) (*rest.Config, string, error) {
 	return config, clusterName, nil
 }
 
+// NewCoreClient resolves a cluster without initializing a metrics client.
+func NewCoreClient(contextName string) (kubernetes.Interface, string, error) {
+	config, clusterName, err := restConfig(contextName)
+	if err != nil {
+		return nil, "", err
+	}
+	client, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to create kubernetes client: %w", err)
+	}
+	return client, clusterName, nil
+}
+
 // NewK8sProvider builds a provider for a single cluster. contextName selects
 // which kubeconfig context to target; passing "" falls back to the kubeconfig's
 // current-context (the original single-cluster behavior). The resolved context
