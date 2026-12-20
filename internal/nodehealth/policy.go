@@ -122,8 +122,7 @@ func evaluateNode(node *corev1.Node, now time.Time) (Node, bool) {
 			if condition.Status == corev1.ConditionTrue && health.State == "unobserved" {
 				health.State = "observed"
 			}
-			if condition.Status == corev1.ConditionFalse ||
-				(condition.Type == corev1.NodeReady && condition.Status == corev1.ConditionUnknown) {
+			if isFault(condition.Type, condition.Status) {
 				unhealthy = true
 				if result.Transition != nil && !result.Transition.After(now) {
 					deadline := result.Transition.Add(policy.grace)
@@ -146,4 +145,8 @@ func evaluateNode(node *corev1.Node, now time.Time) (Node, bool) {
 		health.Blocker = "invalid_condition_transition_time"
 	}
 	return health, unhealthy
+}
+
+func isFault(kind corev1.NodeConditionType, status corev1.ConditionStatus) bool {
+	return status == corev1.ConditionFalse || (kind == corev1.NodeReady && status == corev1.ConditionUnknown)
 }
