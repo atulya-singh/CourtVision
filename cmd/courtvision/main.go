@@ -33,6 +33,7 @@ to different nodes, or scale deployments.`,
 	rootCmd.AddCommand(analyzeCmd())
 	rootCmd.AddCommand(statusCmd())
 	rootCmd.AddCommand(nodeHealthCmd())
+	rootCmd.AddCommand(diagnoseCmd())
 	rootCmd.AddCommand(auditVerifyCmd())
 	rootCmd.AddCommand(versionCmd())
 
