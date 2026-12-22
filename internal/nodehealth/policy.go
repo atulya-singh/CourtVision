@@ -56,6 +56,15 @@ type poolCount struct {
 	total, unhealthy int
 }
 
+// EvaluateSnapshot applies the same repair policy to a fresh Kubernetes node list.
+func EvaluateSnapshot(nodes []corev1.Node, now time.Time) Report {
+	pointers := make([]*corev1.Node, 0, len(nodes))
+	for i := range nodes {
+		pointers = append(pointers, &nodes[i])
+	}
+	return evaluate("", pointers, now)
+}
+
 func evaluate(cluster string, nodes []*corev1.Node, now time.Time) Report {
 	report := Report{Cluster: cluster, Nodes: make([]Node, 0, len(nodes))}
 	counts := make(map[poolKey]poolCount)

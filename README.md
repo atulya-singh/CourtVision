@@ -312,3 +312,22 @@ This is exactly what makes multi-agent mode cheap: a `ClusterWorker` is just the
 - **React + TypeScript + Tailwind** — dashboard frontend
 - **Server-Sent Events** — real-time streaming
 
+
+### Node repair preflight
+
+For an ARC-managed EKS cluster with a self-managed AWS Karpenter v1 NodePool,
+preflight evaluates the existing grace periods and unhealthy-node threshold,
+verifies node and NodeClaim identity, and checks for a healthy spare and active
+ARC shifts. The AWS CLI must already be available with access to describe the
+EKS cluster and read the ARC-managed resource.
+
+```sh
+courtvision repair preflight NODE --context CONTEXT --pool POOL --eks-arn EKS_ARN
+courtvision repair preflight NODE --context CONTEXT --pool POOL --eks-arn EKS_ARN --reserve
+courtvision repair release NODE_UID --context CONTEXT --pool POOL
+```
+
+The first command is read-only. With `--reserve`, CourtVision stores one
+reservation per pool in a ConfigMap in `kube-system`. Use the returned
+`node_uid` to release the reservation. Preflight and reservation leave nodes
+and workloads untouched. A healthy spare is a preliminary capacity check.

@@ -36,11 +36,11 @@ type K8sProvider struct {
 	clusterName   string
 }
 
-// restConfig loads the kubeconfig (~/.kube/config) and resolves the effective
+// Kubeconfig loads the kubeconfig (~/.kube/config) and resolves the effective
 // context name. contextName selects which context to target; "" falls back to
 // the kubeconfig's current-context. Shared by NewK8sProvider and the lightweight
 // connectivity probe so both speak the same kubeconfig vocabulary.
-func restConfig(contextName string) (*rest.Config, string, error) {
+func Kubeconfig(contextName string) (*rest.Config, string, error) {
 	home := homedir.HomeDir()
 	if home == "" {
 		return nil, "", fmt.Errorf("could not find home directory")
@@ -72,7 +72,7 @@ func restConfig(contextName string) (*rest.Config, string, error) {
 
 // NewCoreClient resolves a cluster without initializing a metrics client.
 func NewCoreClient(contextName string) (kubernetes.Interface, string, error) {
-	config, clusterName, err := restConfig(contextName)
+	config, clusterName, err := Kubeconfig(contextName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -89,7 +89,7 @@ func NewCoreClient(contextName string) (kubernetes.Interface, string, error) {
 // name is stamped onto every snapshot so decisions can be attributed to the
 // right cluster in a multi-cluster setup.
 func NewK8sProvider(namespace, contextName string) (*K8sProvider, error) {
-	config, clusterName, err := restConfig(contextName)
+	config, clusterName, err := Kubeconfig(contextName)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ type K8sStatus struct {
 // blocks longer than timeout and never panics: every failure is reported in the
 // returned K8sStatus.
 func CheckK8sConnectivity(contextName string, timeout time.Duration) K8sStatus {
-	config, clusterName, err := restConfig(contextName)
+	config, clusterName, err := Kubeconfig(contextName)
 	if err != nil {
 		return K8sStatus{Context: clusterName, Err: err}
 	}
