@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/atulya-singh/CourtVision/internal/metrics"
@@ -16,9 +19,9 @@ import (
 )
 
 func repairCmd() *cobra.Command {
-	var contextName, pool, arn string
-	var reserve bool
-	cmd := &cobra.Command{Use: "repair", Short: "Check or reserve a node repair"}
+	var contextName, pool, arn, executeARN string
+	var reserve, exclusivePool, wait bool
+	cmd := &cobra.Command{Use: "repair", Short: "Check, reserve, or execute a node repair"}
 	cmd.PersistentFlags().StringVar(&contextName, "context", "", "Kubeconfig context (defaults to the current context)")
 	cmd.PersistentFlags().StringVar(&pool, "pool", "", "Explicit self-managed Karpenter NodePool")
 	preflight := &cobra.Command{
@@ -70,7 +73,7 @@ func repairCmd() *cobra.Command {
 	}
 	release := &cobra.Command{
 		Use:   "release NODE-UID",
-		Short: "Release a matching reservation before execution",
+		Short: "Release a matching unused or completed reservation",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if pool == "" {
@@ -85,6 +88,62 @@ func repairCmd() *cobra.Command {
 			return repair.Release(ctx, core, pool, types.UID(args[0]))
 		},
 	}
-	cmd.AddCommand(preflight, release)
+	execute := &cobra.Command{
+		Use:   "execute NODE-UID",
+		Short: "Run a checkpointed Karpenter repair for a reserved node",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !exclusivePool || pool == "" || contextName == "" {
+				return fmt.Errorf("execution requires --context, --pool, and --confirm-exclusive-repair")
+			}
+			config, _, err := metrics.Kubeconfig(contextName)
+			if err != nil {
+				return err
+			}
+			core, err := kubernetes.NewForConfig(config)
+			if err != nil {
+				return err
+			}
+			infra, err := dynamic.NewForConfig(config)
+			if err != nil {
+				return err
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+			defer cancel()
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			for {
+				stepCtx, finishStep := context.WithTimeout(ctx, time.Minute)
+				progress, err := repair.Step(stepCtx, core, infra, pool, types.UID(args[0]), func(ctx context.Context, zone, zoneID string) error {
+					return repair.CheckARC(ctx, executeARN, config.Host, zone, zoneID)
+				})
+				finishStep()
+				if err != nil {
+					return err
+				}
+				if err := encoder.Encode(progress); err != nil {
+					return err
+				}
+				if !wait || progress.Complete() {
+					return nil
+				}
+				timer := time.NewTimer(10 * time.Second)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				case <-timer.C:
+				}
+			}
+		},
+	}
+	execute.Flags().StringVar(&executeARN, "eks-arn", "", "ARC-managed EKS cluster ARN")
+	execute.Flags().BoolVar(&exclusivePool, "confirm-exclusive-repair", false, "Confirm competing node repair is disabled for this dedicated pool")
+	execute.Flags().BoolVar(&wait, "wait", false, "Continue advancing checkpoints for up to 30 minutes")
+	if err := execute.MarkFlagRequired("eks-arn"); err != nil {
+		panic(err)
+	}
+	cmd.AddCommand(preflight, release, execute)
 	return cmd
 }

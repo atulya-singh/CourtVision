@@ -331,3 +331,30 @@ The first command is read-only. With `--reserve`, CourtVision stores one
 reservation per pool in a ConfigMap in `kube-system`. Use the returned
 `node_uid` to release the reservation. Preflight and reservation leave nodes
 and workloads untouched. A healthy spare is a preliminary capacity check.
+
+### Execute a reserved repair
+
+On a dedicated self-managed test pool, disable competing node repair before
+running the command below. It requires the same pool, node UID, and ARC-managed
+EKS cluster used for the reservation. Each invocation advances one checkpoint.
+Add `--wait` to continue for up to 30 minutes. A successful step can still be
+waiting, so check the reported phase and `waiting_for` field before releasing
+the reservation.
+
+```sh
+courtvision repair execute NODE_UID --context CONTEXT --pool POOL --eks-arn EKS_ARN --confirm-exclusive-repair --wait
+```
+
+CourtVision cordons the node, evicts planned pods through the Eviction API, and
+hands off an empty node to Karpenter by deleting its NodeClaim with identity
+preconditions. It leaves the Karpenter termination finalizer in place and
+rejects claims with a forced termination deadline. It verifies that the old
+Kubernetes objects disappear and the recorded ReplicaSet or StatefulSet
+workloads recover on Ready capacity. This workflow does not query EC2 instance
+state or guarantee that Karpenter provisions a new node when spare capacity
+absorbs the workloads.
+
+The initial drain policy blocks unplanned pods, unsupported owners, and
+storage whose portability cannot be verified. A blocked repair can leave the
+node cordoned. Inspect the blocker before resuming. Only unused or completed
+reservations can be released.

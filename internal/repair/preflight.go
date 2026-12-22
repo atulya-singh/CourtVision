@@ -43,8 +43,10 @@ type Target struct {
 
 type Reservation struct {
 	Target
-	Phase      string    `json:"phase"`
-	ReservedAt time.Time `json:"reserved_at"`
+	Phase      string           `json:"phase"`
+	ReservedAt time.Time        `json:"reserved_at"`
+	Pods       []podTarget      `json:"pods,omitempty"`
+	Workloads  []workloadTarget `json:"workloads,omitempty"`
 }
 
 // Check uses fresh API reads and requires a positive ARC safety check for the
@@ -174,7 +176,7 @@ func Reserve(ctx context.Context, core kubernetes.Interface, target Target) (Res
 	}
 	records := core.CoreV1().ConfigMaps(metav1.NamespaceSystem)
 	name := reservationName(target.Pool)
-	reservation := Reservation{Target: target, Phase: "reserved", ReservedAt: time.Now().UTC()}
+	reservation := Reservation{Target: target, Phase: phaseReserved, ReservedAt: time.Now().UTC()}
 	data, err := json.Marshal(reservation)
 	if err != nil {
 		return Reservation{}, err
@@ -193,7 +195,7 @@ func Reserve(ctx context.Context, core kubernetes.Interface, target Target) (Res
 	if err != nil {
 		return Reservation{}, err
 	}
-	if existing.Target != target || existing.Phase != "reserved" {
+	if existing.Target != target || existing.Phase != phaseReserved {
 		return Reservation{}, fmt.Errorf("pool %q already has an in-flight repair for node %q", target.Pool, existing.Node)
 	}
 	return existing, nil
@@ -219,7 +221,7 @@ func Release(ctx context.Context, core kubernetes.Interface, pool string, nodeUI
 	if err != nil {
 		return err
 	}
-	if reservation.Phase != "reserved" || reservation.NodeUID != nodeUID || record.UID == "" || record.ResourceVersion == "" {
+	if (reservation.Phase != phaseReserved && reservation.Phase != phaseComplete) || reservation.NodeUID != nodeUID || record.UID == "" || record.ResourceVersion == "" {
 		return fmt.Errorf("reservation identity or phase changed for pool %q", pool)
 	}
 	return core.CoreV1().ConfigMaps(metav1.NamespaceSystem).Delete(ctx, record.Name, metav1.DeleteOptions{

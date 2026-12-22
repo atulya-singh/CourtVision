@@ -18,8 +18,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-func TestCheck(t *testing.T) {
-	ctx := context.Background()
+func repairFixture() (*fake.Clientset, *dynamicfake.FakeDynamicClient, *unstructured.Unstructured) {
 	now := metav1.NewTime(time.Now().Add(-time.Hour))
 	var objects []runtime.Object
 	for i := 0; i < 5; i++ {
@@ -29,7 +28,7 @@ func TestCheck(t *testing.T) {
 			status = corev1.ConditionFalse
 		}
 		objects = append(objects, &corev1.Node{
-			ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name),
+			ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(name), ResourceVersion: "1",
 				Labels: map[string]string{poolLabel: "workers", corev1.LabelTopologyZone: "test-a"}},
 			Spec: corev1.NodeSpec{ProviderID: "aws:///test-a/" + name},
 			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{
@@ -40,7 +39,7 @@ func TestCheck(t *testing.T) {
 	core := fake.NewClientset(objects...)
 	claim := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "karpenter.sh/v1", "kind": "NodeClaim",
-		"metadata": map[string]any{"name": "claim", "uid": "claim-uid", "labels": map[string]any{poolLabel: "workers"},
+		"metadata": map[string]any{"name": "claim", "uid": "claim-uid", "resourceVersion": "1", "finalizers": []any{"karpenter.sh/termination"}, "labels": map[string]any{poolLabel: "workers"},
 			"ownerReferences": []any{map[string]any{"apiVersion": "karpenter.sh/v1", "kind": "NodePool", "name": "workers", "uid": "pool-uid"}},
 		},
 		"spec":   map[string]any{"nodeClassRef": map[string]any{"group": "karpenter.k8s.aws"}},
@@ -51,6 +50,12 @@ func TestCheck(t *testing.T) {
 		"metadata": map[string]any{"name": "workers", "uid": "pool-uid"},
 	}}
 	infra := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), claim, nodePool)
+	return core, infra, claim
+}
+
+func TestCheck(t *testing.T) {
+	ctx := context.Background()
+	core, infra, claim := repairFixture()
 	ok := func(context.Context, string, string) error { return nil }
 	target, err := Check(ctx, core, infra, "worker-0", "workers", ok)
 	if err != nil || target.ClaimUID != "claim-uid" || target.NodeUID != "worker-0" {
