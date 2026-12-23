@@ -7,3 +7,7 @@
 # Go
 *.test
 *.out
+
+# Local project notes
+/CLAUDE.md
+/Roadmap.md
