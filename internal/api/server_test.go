@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/atulya-singh/CourtVision/internal/audit"
+	"github.com/atulya-singh/CourtVision/internal/cluster"
+	"github.com/atulya-singh/CourtVision/internal/fleethealth"
 	"github.com/atulya-singh/CourtVision/internal/store"
 	"github.com/atulya-singh/CourtVision/internal/types"
 )
@@ -269,5 +271,46 @@ func TestCORSMiddleware_PreflightReturns200(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Errorf("preflight: want 200, got %d", w.Code)
+	}
+}
+
+func TestNodeHealthFleetScopeAndReadOnly(t *testing.T) {
+	server := &Server{
+		order:   []string{"team/a", "team-b"},
+		workers: map[string]*cluster.ClusterWorker{"team/a": nil, "team-b": nil},
+		nodeHealth: map[string]*fleethealth.Observer{
+			"team/a": fleethealth.New("team/a"), "team-b": fleethealth.New("team-b"), "unconfigured": fleethealth.New("unconfigured"),
+		},
+	}
+	for _, tc := range []struct {
+		method, path string
+		status       int
+		names        []string
+	}{
+		{http.MethodGet, "/api/node-health", http.StatusOK, []string{"team/a", "team-b"}},
+		{http.MethodGet, "/api/node-health?cluster=team%2Fa", http.StatusOK, []string{"team/a"}},
+		{http.MethodGet, "/api/node-health?cluster=unconfigured", http.StatusNotFound, nil},
+		{http.MethodPost, "/api/node-health", http.StatusMethodNotAllowed, nil},
+	} {
+		w := httptest.NewRecorder()
+		server.routes().ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		if w.Code != tc.status {
+			t.Fatalf("%s %s returned %d, want %d", tc.method, tc.path, w.Code, tc.status)
+		}
+		if len(tc.names) == 0 {
+			continue
+		}
+		var reports []fleethealth.Snapshot
+		if err := json.Unmarshal(w.Body.Bytes(), &reports); err != nil {
+			t.Fatal(err)
+		}
+		if len(reports) != len(tc.names) {
+			t.Fatalf("reports = %+v, want %v", reports, tc.names)
+		}
+		for i, name := range tc.names {
+			if reports[i].Cluster != name {
+				t.Fatalf("report %d is for %q, want %q", i, reports[i].Cluster, name)
+			}
+		}
 	}
 }

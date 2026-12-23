@@ -158,7 +158,7 @@ func (k *K8sProvider) GetClusterSnapshot() (*types.ClusterSnapshot, error) {
 	now := time.Now()
 
 	// List all nodes (paginated: bounded memory per request on large clusters).
-	nodeItems, err := listAllNodes(ctx, k.coreClient)
+	nodeItems, err := ListNodes(ctx, k.coreClient)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list nodes: %w", err)
 	}
@@ -293,10 +293,10 @@ func (k *K8sProvider) GetClusterSnapshot() (*types.ClusterSnapshot, error) {
 	return snapshot, nil
 }
 
-// listAllNodes pages through every node, following the apiserver's Continue
+// ListNodes pages through every node, following the apiserver's Continue
 // token so a large cluster is fetched in bounded chunks rather than one
 // unbounded response.
-func listAllNodes(ctx context.Context, client kubernetes.Interface) ([]corev1.Node, error) {
+func ListNodes(ctx context.Context, client kubernetes.Interface) ([]corev1.Node, error) {
 	var nodes []corev1.Node
 	opts := metav1.ListOptions{Limit: listPageSize}
 	for {

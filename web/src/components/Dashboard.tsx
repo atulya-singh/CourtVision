@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import ClusterOverview from './ClusterOverview'
 import DecisionFeed from './DecisionFeed'
+import NodeHealth from './NodeHealth'
 import { endpointsFor, type ClusterSummary, type Scope } from '../scope'
 
 function StatsBar({ decisionsUrl }: { decisionsUrl: string }) {
@@ -179,6 +180,9 @@ export default function Dashboard() {
   }, [])
 
   const ep = endpointsFor(scope)
+  const healthUrl = scope.kind === 'cluster'
+    ? `/api/node-health?cluster=${encodeURIComponent(scope.name)}`
+    : '/api/node-health'
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-950 via-gray-900 to-gray-950 text-white">
@@ -213,6 +217,7 @@ export default function Dashboard() {
             <DecisionFeed key={ep.events} decisionsUrl={ep.decisions} eventsUrl={ep.events} />
           </div>
         </div>
+        {multi && <NodeHealth key={healthUrl} url={healthUrl} />}
       </main>
     </div>
   )

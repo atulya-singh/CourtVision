@@ -15,6 +15,7 @@ import (
 	"github.com/atulya-singh/CourtVision/internal/cluster"
 	"github.com/atulya-singh/CourtVision/internal/decision"
 	"github.com/atulya-singh/CourtVision/internal/executor"
+	"github.com/atulya-singh/CourtVision/internal/fleethealth"
 	"github.com/atulya-singh/CourtVision/internal/llm"
 	"github.com/atulya-singh/CourtVision/internal/metrics"
 	"github.com/atulya-singh/CourtVision/internal/store"
@@ -23,6 +24,7 @@ import (
 )
 
 func multiMonitorCmd() *cobra.Command {
+	var showNodeHealth bool
 	var (
 		clustersStr   string
 		port          string
@@ -123,6 +125,11 @@ cross-cluster decisions under /api/decisions.`,
 			// The Ollama client is shared by every worker and the coordinator.
 			llmClient := llm.NewClient(ollamaURL, model)
 
+			if showNodeHealth && metricsStr != "k8s" {
+				return fmt.Errorf("--node-health requires --metrics k8s")
+			}
+			observers := make(map[string]*fleethealth.Observer)
+
 			// Build one subagent per cluster.
 			workers := make([]*cluster.ClusterWorker, 0, len(clusters))
 			for _, name := range clusters {
@@ -141,6 +148,16 @@ cross-cluster decisions under /api/decisions.`,
 					return fmt.Errorf("cluster %q: %w", name, err)
 				}
 
+				if showNodeHealth {
+					client, _, err := metrics.NewCoreClient(name)
+					if err != nil {
+						return fmt.Errorf("node health for cluster %q: %w", name, err)
+					}
+					observer := fleethealth.New(name)
+					observers[name] = observer
+					go observer.Run(ctx, client)
+				}
+
 				workers = append(workers, cluster.NewClusterWorker(name, provider, engine, exec, autoSafe, autoCooldown, sink))
 				styledLog("Worker ready for cluster %s", ui.CyanStyle.Render(name))
 			}
@@ -156,7 +173,7 @@ cross-cluster decisions under /api/decisions.`,
 			go coord.Run(ctx)
 
 			// Serve per-cluster and fleet-level state until ctx is cancelled.
-			server := api.NewMultiServer(workers, masterStore, auditReader, port)
+			server := api.NewMultiServer(workers, masterStore, auditReader, port).WithNodeHealth(observers)
 			styledLog("Read-only API server listening on %s", ui.CyanStyle.Render(":"+port))
 			styledLog("%s", ui.DimStyle.Render("Dashboard is view-only; execution is auto-safe or CLI-driven"))
 			return server.Start(ctx)
@@ -177,6 +194,7 @@ cross-cluster decisions under /api/decisions.`,
 	cmd.Flags().StringVar(&auditLog, "audit-log", "", "Append a durable JSONL record of every executed action (all clusters) to this file (empty = disabled)")
 	cmd.Flags().Int64Var(&auditMaxBytes, "audit-max-bytes", 0, "Rotate the audit log when it exceeds this many bytes, keeping a few numbered backups (0 = never rotate)")
 
+	cmd.Flags().BoolVar(&showNodeHealth, "node-health", false, "Expose read-only node incidents, warning events, and repair reservations to the dashboard")
 	return cmd
 }
 

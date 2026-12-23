@@ -209,6 +209,10 @@ func (r *execution) save(ctx context.Context, phase string) error {
 		return err
 	}
 	r.record.Data[stateKey] = string(data)
+	if r.record.Labels == nil {
+		r.record.Labels = make(map[string]string)
+	}
+	r.record.Labels[recordLabel] = "true"
 	// ResourceVersion makes concurrent phase changes and pre-execution release
 	// mutually exclusive. If a request fails, the next step reads the record.
 	if _, err := r.core.CoreV1().ConfigMaps(metav1.NamespaceSystem).Update(ctx, r.record, metav1.UpdateOptions{}); err != nil {

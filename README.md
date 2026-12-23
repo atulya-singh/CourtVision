@@ -358,3 +358,22 @@ The initial drain policy blocks unplanned pods, unsupported owners, and
 storage whose portability cannot be verified. A blocked repair can leave the
 node cordoned. Inspect the blocker before resuming. Only unused or completed
 reservations can be released.
+
+### Fleet node health
+
+```sh
+courtvision multi-monitor --metrics k8s --clusters CONTEXT_A,CONTEXT_B --node-health
+```
+
+The fleet and cluster dashboard views show node conditions, recent incident
+transitions, Kubernetes node warnings and repair events, and CourtVision
+reservation phases. The same read-only data is available at
+`/api/node-health` and can be scoped with the `cluster` query parameter.
+
+The observer polls independently of workload metrics. Incident history retains
+the latest 100 transitions per cluster in memory while the monitor runs.
+Kubernetes events are shown with their reporting source when available.
+Reservation visibility requires list access to ConfigMaps in `kube-system`
+and includes reservations labeled by the current CourtVision version.
+Node and event list permissions are separate, and unavailable sources are
+reported individually.

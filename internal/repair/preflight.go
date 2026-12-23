@@ -182,7 +182,7 @@ func Reserve(ctx context.Context, core kubernetes.Interface, target Target) (Res
 		return Reservation{}, err
 	}
 	_, err = records.Create(ctx, &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: name},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{recordLabel: "true"}},
 		Data:       map[string]string{stateKey: string(data)},
 	}, metav1.CreateOptions{})
 	if err == nil {
@@ -206,13 +206,24 @@ func readReservation(ctx context.Context, core kubernetes.Interface, pool string
 	if err != nil {
 		return nil, Reservation{}, fmt.Errorf("read repair reservation: %w", err)
 	}
-	var existing Reservation
-	if err := json.Unmarshal([]byte(record.Data[stateKey]), &existing); err != nil || !existing.Target.valid() ||
-		existing.Pool != pool || existing.Phase == "" || existing.ReservedAt.IsZero() ||
-		record.Name != reservationName(pool) || record.Namespace != metav1.NamespaceSystem || record.DeletionTimestamp != nil {
-		return nil, Reservation{}, fmt.Errorf("invalid durable repair state for pool %q", pool)
+	existing, err := decodeReservation(record)
+	if err != nil {
+		return nil, Reservation{}, err
+	}
+	if existing.Pool != pool {
+		return nil, Reservation{}, fmt.Errorf("repair reservation pool does not match %q", pool)
 	}
 	return record, existing, nil
+}
+
+func decodeReservation(record *corev1.ConfigMap) (Reservation, error) {
+	var existing Reservation
+	if err := json.Unmarshal([]byte(record.Data[stateKey]), &existing); err != nil || !existing.Target.valid() ||
+		existing.Phase == "" || existing.ReservedAt.IsZero() || record.Name != reservationName(existing.Pool) ||
+		record.Namespace != metav1.NamespaceSystem || record.DeletionTimestamp != nil {
+		return Reservation{}, fmt.Errorf("invalid durable repair state in ConfigMap %q", record.Name)
+	}
+	return existing, nil
 }
 
 // Release removes a reservation that has not entered execution.

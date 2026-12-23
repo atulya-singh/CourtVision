@@ -11,6 +11,7 @@ import (
 
 	"github.com/atulya-singh/CourtVision/internal/audit"
 	"github.com/atulya-singh/CourtVision/internal/cluster"
+	"github.com/atulya-singh/CourtVision/internal/fleethealth"
 	"github.com/atulya-singh/CourtVision/internal/store"
 )
 
@@ -31,11 +32,12 @@ import (
 // /api/clusters/* routes. The handlers are written against an explicit store so
 // both modes reuse the same rendering logic.
 type Server struct {
-	store   *store.Store
-	workers map[string]*cluster.ClusterWorker
-	order   []string // stable cluster ordering for listing
-	audit   audit.Reader
-	port    string
+	store      *store.Store
+	workers    map[string]*cluster.ClusterWorker
+	order      []string // stable cluster ordering for listing
+	audit      audit.Reader
+	port       string
+	nodeHealth map[string]*fleethealth.Observer
 }
 
 func NewServer(st *store.Store, port string) *Server {
@@ -54,6 +56,39 @@ func NewMultiServer(workers []*cluster.ClusterWorker, masterStore *store.Store, 
 		order = append(order, w.Name())
 	}
 	return &Server{store: masterStore, workers: m, order: order, audit: auditReader, port: port}
+}
+
+// WithNodeHealth attaches optional per-cluster read-only observations before Start.
+func (s *Server) WithNodeHealth(observers map[string]*fleethealth.Observer) *Server {
+	s.nodeHealth = observers
+	return s
+}
+
+func (s *Server) handleNodeHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	name := r.URL.Query().Get("cluster")
+	if name != "" {
+		observer, ok := s.nodeHealth[name]
+		_, configured := s.workers[name]
+		if !ok || !configured {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, []fleethealth.Snapshot{observer.Snapshot()})
+		return
+	}
+	result := make([]fleethealth.Snapshot, 0, len(s.nodeHealth))
+	for _, name := range s.order {
+		if observer, ok := s.nodeHealth[name]; ok {
+			result = append(result, observer.Snapshot())
+		}
+	}
+	writeJSON(w, result)
 }
 
 // routes builds the full handler tree (wrapped in CORS). It is separated from
@@ -85,6 +120,9 @@ func (s *Server) routes() http.Handler {
 		mux.HandleFunc("/api/audit", s.handleAudit)
 	}
 
+	if len(s.nodeHealth) != 0 {
+		mux.HandleFunc("/api/node-health", s.handleNodeHealth)
+	}
 	return corsMiddleware(mux)
 }
 
