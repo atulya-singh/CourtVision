@@ -377,3 +377,26 @@ Reservation visibility requires list access to ConfigMaps in `kube-system`
 and includes reservations labeled by the current CourtVision version.
 Node and event list permissions are separate, and unavailable sources are
 reported individually.
+
+### Archive node diagnostics in S3
+
+```sh
+courtvision diagnose node NODE --context CONTEXT
+courtvision diagnose archive /path/to/node-logs.tar.gz --bucket BUCKET --bucket-owner ACCOUNT_ID --region REGION
+```
+
+The archive command uses the installed AWS CLI v2, selects the AWS S3 endpoint
+for the bucket's region, and requires
+`s3:GetBucketPublicAccessBlock` on the bucket and `s3:PutObject` for
+`courtvision/diagnostics/*`. It checks the bucket owner and all four
+bucket-level S3 Block Public Access settings, uses the bucket's default
+encryption, and writes a new object key without overwriting an existing one.
+It prints an S3 URI and retains the local bundle. Bucket IAM and lifecycle
+policies control authorized readers and retention.
+
+For packet-capture validation, use a disposable **EKS Auto Mode** node and
+synthetic traffic. AWS documents an agent-managed `NodeDiagnostic` capture with
+a bounded duration and presigned S3 POST. This is separate from uploading a
+collected log bundle. Verify that the capture completes, the resulting object
+can be retrieved by an authorized reader, and test artifacts are cleaned up.
+[AWS packet-capture workflow](https://docs.aws.amazon.com/eks/latest/userguide/auto-get-tcpdump.html)
